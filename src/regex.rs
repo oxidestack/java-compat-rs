@@ -12,6 +12,7 @@
 //! Positions in [`Match`] are byte offsets into the Rust string; error indexes in [`SyntaxError`] are UTF-16
 //! indexes into the pattern, as Java reports them.
 
+mod names;
 #[rustfmt::skip]
 mod tables;
 
@@ -1655,7 +1656,7 @@ impl Parser {
         Ok(high)
     }
 
-    /// `\N{name}`: character names are not available here, so every name is reported unknown.
+    /// `\N{name}`: the code point `Character.codePointOf` gives the name (case-insensitive, trimmed), see `names`.
     fn char_name(&mut self) -> Result<u32, SyntaxError> {
         if self.peek() != Some('{') {
             return Err(self.err("Illegal character name escape sequence", self.here()));
@@ -1666,11 +1667,12 @@ impl Parser {
             .position(|&c| c == '}')
             .map(|i| open + i)
         else {
-            return Err(self.err("Unclosed character name escape sequence", self.len()));
+            return Err(self.err("Unclosed character name escape sequence", self.len() - 1));
         };
         let name: String = self.chars[open + 1..close].iter().collect();
         self.pos = close + 1;
-        Err(self.err(format!("Unknown character name [{name}]"), close as isize))
+        names::code_point_of(&name)
+            .ok_or_else(|| self.err(format!("Unknown character name [{name}]"), close as isize))
     }
 
     /// `\n...` outside a class, after its first digit: further digits are taken while they name an existing group.
