@@ -82,7 +82,7 @@ fancy-regex 的调用方。测试向量来自 Keycloak 26.5.3 的 JDK 21（`test
 数字的区域数据（`DecimalFormatSymbols`，含多字符的负号、百分号和千分号文本，以及 `NumberFormat` 实例模式）涵盖
 Keycloak 26.5.3 提供主题消息的各语言在 JDK 中的每个区域，外加英语和法语（`src/text/locale_numbers.rs`，由
 `reference/gen_locale_numbers.py` 生成）。`LocaleData::Full` 给出 JDK 26 的数据；`LocaleData::FullJdk21` 给出
-Keycloak 的 JDK 21（CLDR 42）的数据，它在少数区域有所不同（`ar` 用阿拉伯-印度数字格式化、`de_CH`、`no`/`nb`）；
+Keycloak 的 JDK 21（CLDR 43）的数据，它在少数区域有所不同（`ar` 用阿拉伯-印度数字格式化、`de_CH`、`no`/`nb`）；
 `LocaleData::JavaBase` 保持不变。其他语言仍回退到 root。
 
 日期的区域数据以同样方式涵盖相同的区域（`src/text/locale_dates.rs`，由 `reference/gen_locale_dates.py` 从 JDK 26

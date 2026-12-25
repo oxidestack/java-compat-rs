@@ -2,7 +2,7 @@
 // Do not edit.
 //! Date locale data (`DateFormatSymbols`, standalone month names, `DateFormat` style patterns, zone display names)
 //! of every locale the JDK has for the languages Keycloak 26.5.3 ships theme messages for, plus English and French,
-//! as JDK 26 (`JDK26`) and Keycloak's JDK 21 (`JDK21`, CLDR 42) give them; and each region's week data.
+//! as JDK 26 (`JDK26`) and Keycloak's JDK 21 (`JDK21`, CLDR 43) give them; and each region's week data.
 
 use super::symbols::{DateData, DatePatterns};
 

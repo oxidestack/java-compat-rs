@@ -15,10 +15,8 @@ and the JDKs' own `legal/` notices. It records the state of commit `00078f4`.
 - **Generated and hand-copied tables.** Locale tables are CLDR data as the JDK exposes it (Unicode licences); the
   EUC-JP/Big5 table is generated from Unicode's mapping files (Unicode-3.0), checked against OpenJDK's encoders;
   currency codes are ISO 4217 facts with CLDR symbols.
-- The README's "`upstream/` is the original source, pinned to the ported release" is not true: the repository has no
-  `upstream/` directory or submodule in any commit (the skeleton commit `163bda1` says so in its subject only). The
-  README's and `locale.rs`'s "CLDR 42" for Keycloak 26.5.3's JDK 21 is also off: that JDK (Red Hat 21.0.10) declares
-  CLDR v43 in `legal/jdk.localedata/cldr.md`.
+- The documents name CLDR v43 for Keycloak 26.5.3's JDK 21, as that JDK (Red Hat 21.0.10) declares in
+  `legal/java.base/cldr.md`. The repository has no `upstream/` directory or submodule, and no document claims one.
 
 ## Code modules
 

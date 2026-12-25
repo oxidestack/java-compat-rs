@@ -42,7 +42,7 @@ pub enum LocaleData {
     /// Only what `java.base` carries (root and English), as in a trimmed runtime such as the MockServer
     /// image: every other language formats with root data (but keeps its country's currency and week data).
     JavaBase,
-    /// A full JDK 21 (Keycloak 26's runtime, CLDR 42): as [`LocaleData::Full`], except that number symbols and
+    /// A full JDK 21 (Keycloak 26's runtime, CLDR 43): as [`LocaleData::Full`], except that number symbols and
     /// patterns come from JDK 21 where they differ from JDK 26 (e.g. `ar` formats with Arabic-Indic digits).
     FullJdk21,
 }
