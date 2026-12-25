@@ -141,6 +141,20 @@ final class RegexFixtures {
         // Supplementary characters, never with a pattern that matches empty (Java would split the surrogate pair).
         add(out, "\\x{1F600}|.", 0, "a😀b");
         add(out, "[\\x{1F600}-\\x{1F64F}]+", 0, "a😀🙏b");
+        // Character names: \N{name} is Character.codePointOf (trimmed, upper-cased; no aliases; block-and-hex forms).
+        for (String p : new String[]{"\\N{LATIN SMALL LETTER A}", "\\N{latin small letter a}", "\\N{ Latin Small Letter A }",
+            "\\N{Latin  Small Letter A}", "[a-\\N{TILDE}]", "[\\N{TILDE}-a]", "[\\N{LATIN SMALL LETTER A}-\\N{LATIN SMALL LETTER C}]",
+            "\\N{LATIN SMALL LETTER A}{2}", "\\N{SNOWMAN}+", "\\N{BELL}", "\\N{NO-BREAK SPACE}", "\\N{LINE FEED (LF)}", "\\N{LINE FEED}",
+            "\\N{LF}", "\\N{NULL}", "\\N{GREEK SMALL LETTER ALPHA}", "\\N{HANGUL JUNGSEONG O-E}", "\\N{EGYPTIAN HIEROGLYPH A001}",
+            "\\N{CJK UNIFIED IDEOGRAPHS 4E00}", "\\N{cjk unified ideographs 4e00}", "\\N{CJK UNIFIED IDEOGRAPHS 04E00}",
+            "\\N{CJK UNIFIED IDEOGRAPH-4E00}", "\\N{HANGUL SYLLABLES AC00}", "\\N{PRIVATE USE AREA E000}", "\\N{HIGH SURROGATES D800}",
+            "\\N{BASIC LATIN 41}", "\\N{BASIC LATIN 0041}", "\\N{U+0041}", "\\N{\u00df}", "\\N{\u0131}", "\\N{}", "\\N{ }", "\\N{foo}",
+            "\\N{abc", "\\Na", "\\N"}) {
+            add(out, p, 0, "a", "aa", "b", "~", "\u007f", "\n", "\u00a0", "\u2603\u2603", "\uD83D\uDD14", "\u03b1", "\u1180", "\u4e00", "\uac00", "\ue000");
+        }
+        add(out, "\\N{LATIN SMALL LETTER A}", I, "A", "a");
+        add(out, "[\\N{LATIN SMALL LETTER A}-\\N{LATIN SMALL LETTER C}]+", I | U, "aBcD");
+        add(out, "\\N{LATIN SMALL LETTER A}", X, "a");
         // Groups, named groups, back references.
         add(out, "(?<year>\\d{4})-(?<m>\\d\\d)", 0, "2026-10-15 1999-01-02", "none");
         add(out, "(?<name>a)(b)?", 0, "a ab");
