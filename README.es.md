@@ -94,7 +94,7 @@ Los datos regionales de números (`DecimalFormatSymbols`, con los textos de vari
 porcentaje y el tanto por mil, y los patrones de instancia de `NumberFormat`) se incluyen para cada configuración
 regional del JDK de los idiomas para los que Keycloak 26.5.3 incluye mensajes de tema, más el inglés y el francés
 (`src/text/locale_numbers.rs`, generado por `reference/gen_locale_numbers.py`). `LocaleData::Full` da los de JDK 26;
-`LocaleData::FullJdk21` da los del JDK 21 de Keycloak (CLDR 42), que difieren en algunas configuraciones regionales
+`LocaleData::FullJdk21` da los del JDK 21 de Keycloak (CLDR 43), que difieren en algunas configuraciones regionales
 (`ar` formatea con dígitos arábigo-índicos, `de_CH`, `no`/`nb`); `LocaleData::JavaBase` no cambia. Los demás idiomas
 siguen recurriendo a root.
 
