@@ -45,7 +45,7 @@ final class MessageFixtures {
             "no args", "", "'", "''", "'{", "{0}}", "}", "{", "{0", "{0,}", "{0,number,}", "{0,foo}", "{-1}", "{a}", "{10000}", "{9999}",
             "{0,number,'#'#}", "{0,choice,0#'{'0'}'|1#x}", "{0,choice,abc}", "{0,choice,1#a|0#b}", "{0,choice,#a}", "{0,choice,0#a|1<b|}",
             "{0,choice,0≤a|1≤b}", "{0,choice,-∞<neg|0#zero|∞#inf}", "{0,list}", "{0,dtf_date}", "{0,number,compact_short}",
-            "{0,number,{}", "{0,date,'{'yyyy}", "{0,number,#'{'}", "Tab\t{0}\n", "{0,choice,0#{1}|1#{1,number,integer}}"};
+            "{0,number,{}", "{0,date,'{'yyyy}", "{0, number, integer}", "{0,number, integer}", "{0,choice,0#''{1}''}", "{0,date,{'}'}}", "{0,number,#'{'}", "Tab\t{0}\n", "{0,choice,0#{1}|1#{1,number,integer}}"};
         for (String p : quoting) {
             out.add(run(Locale.US, p, "A", 1234.5));
             out.add(run(Locale.US, p, 0, "B"));
@@ -58,7 +58,7 @@ final class MessageFixtures {
 
         List<Object> choice = new ArrayList<>();
         for (String p : new String[]{"0#zero|1#one|1<many", "-1#neg|0#zero|0<pos", "0#a", "1.5#x|2#y", "0#'#'|1#'|'", "0#it''s", "0≤a", "-∞<neg|0#z|∞#inf",
-                " 1 #a| 2 #b", "1d#a", "0x1#a", "#a", "1#a|0#b", "a", "", "1#a|", "|1#a", "0#a|1#b|2#c"}) {
+                " 1 #a| 2 #b", "1d#a", "0x1#a", "#a", "1#a|0#b", "a", "", "1#a|", "|1#a", "0#a|1#b|2#c", "a|1#b", "abc|def", "1#a||2#b"}) {
             try {
                 ChoiceFormat cf = new ChoiceFormat(p);
                 List<Object> formats = new ArrayList<>();

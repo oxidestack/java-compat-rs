@@ -225,8 +225,9 @@ fn parse_limit(text: &str) -> Result<f64, JError> {
 }
 
 impl ChoiceFormat {
-    /// `new ChoiceFormat(pattern)`: `limit relation text` pieces separated by `|`. A piece without a relation is
-    /// dropped (JDK 26 drops a leading empty piece; recorded fixture). Quotes make `#<≤|` literal; `''` is a quote.
+    /// `new ChoiceFormat(pattern)`: `limit relation text` pieces separated by `|`. A piece without a relation
+    /// is joined to the next limit's text (`a|1#b` is the limit "a1"; JDK 26 fixture); an empty piece is nothing.
+    /// Quotes make `#<≤|` literal; `''` is a quote.
     pub fn new(pattern: &str) -> Result<ChoiceFormat, JError> {
         let mut result = ChoiceFormat {
             limits: Vec::new(),
@@ -281,7 +282,8 @@ impl ChoiceFormat {
                     result.limits.push(limit);
                     result.formats.push(std::mem::take(&mut text));
                 }
-                limit_text.clear();
+                // A piece without a relation is not dropped: its chars stay in front of the next limit
+                // (`a|1#b` fails on the limit "a1"; `abc|def` ends with no choices). Recorded on JDK 26.
             } else if reading_text {
                 text.push(c);
             } else {
@@ -831,22 +833,42 @@ fn quote_text(text: &str, out: &mut String) {
     }
 }
 
-/// A subformat pattern in `toPattern` form: braces outside its quoted runs are quoted one by one.
+/// A subformat pattern in `toPattern` form: braces outside its quoted runs are quoted, and a quoted run that
+/// ends where another begins (`'{'` followed by `'}'`) is one run (recorded on JDK 26: `{'}'}` becomes `'{}}'`,
+/// `'a'}'b'` becomes `'a}b'`). A doubled quote is a literal quote and stays as it is.
 fn quote_braces(pattern: &str, out: &mut String) {
+    // `Some(true)` an opening quote, `Some(false)` a closing one, `None` any other char.
+    let mut tokens: Vec<(char, Option<bool>)> = Vec::new();
     let mut quoted = false;
-    for c in pattern.chars() {
+    let mut chars = pattern.chars().peekable();
+    while let Some(c) = chars.next() {
         match c {
+            '\'' if chars.peek() == Some(&'\'') => {
+                chars.next();
+                tokens.push(('\'', None));
+                tokens.push(('\'', None));
+            }
             '\'' => {
                 quoted = !quoted;
-                out.push(c);
+                push_delimiter(&mut tokens, quoted);
             }
             '{' | '}' if !quoted => {
-                out.push('\'');
-                out.push(c);
-                out.push('\'');
+                push_delimiter(&mut tokens, true);
+                tokens.push((c, None));
+                push_delimiter(&mut tokens, false);
             }
-            _ => out.push(c),
+            _ => tokens.push((c, None)),
         }
+    }
+    out.extend(tokens.into_iter().map(|(c, _)| c));
+}
+
+/// Adds a quote that opens (`opens`) or closes a quoted run; an opening quote right after a closing one cancels it.
+fn push_delimiter(tokens: &mut Vec<(char, Option<bool>)>, opens: bool) {
+    if opens && tokens.last().is_some_and(|&(_, d)| d == Some(false)) {
+        tokens.pop();
+    } else {
+        tokens.push(('\'', Some(opens)));
     }
 }
 
@@ -863,6 +885,28 @@ mod tests {
         match ChoiceFormat::new(p) {
             Ok(f) => f.to_pattern(),
             Err(e) => e.to_string(),
+        }
+    }
+
+    /// `MessageFormat.toPattern` of a `SimpleDateFormat` with the pattern on the left, recorded on JDK 26
+    /// (eclipse-temurin:26-jdk) through `setFormat`.
+    #[test]
+    fn subformat_braces_merge_into_one_quoted_run() {
+        for (p, want) in [
+            ("{'}'}", "'{}}'"),
+            ("{{", "'{{'"),
+            ("'a'{", "'a{'"),
+            ("''{", "'''{'"),
+            ("'a{'{", "'a{{'"),
+            ("{'{'}", "'{{}'"),
+            ("{ '' }", "'{' '' '}'"),
+            ("'a'}'b'", "'a}b'"),
+            ("{'}'}'}'", "'{}}}'"),
+            ("yyyy{{MM", "yyyy'{{'MM"),
+        ] {
+            let mut out = String::new();
+            quote_braces(p, &mut out);
+            assert_eq!(out, want, "{p}");
         }
     }
 
