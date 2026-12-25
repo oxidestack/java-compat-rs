@@ -4,7 +4,7 @@ import java.nio.file.Path;
  * Writes the JSON fixtures the Rust tests replay. Run by run.sh twice: in a full JDK 26 (fixtures/full) and in
  * the MockServer 8.0.0 image's trimmed JDK 26, which has only java.base's locale data (fixtures/javabase).
  * Both run with default locale en, default time zone GMT. run.sh also runs the locale_numbers and locale_dates generators in Keycloak
- * 26.5.3's JDK 21 (fixtures/jdk21), whose CLDR 42 data the crate selects with LocaleData::FullJdk21, and the
+ * 26.5.3's JDK 21 (fixtures/jdk21), whose CLDR 43 data the crate selects with LocaleData::FullJdk21, and the
  * java.util.regex vectors there too (RegexFixtures, only on request: java_compat::regex follows JDK 21).
  */
 public class Fixtures {
