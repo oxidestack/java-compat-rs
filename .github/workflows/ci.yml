@@ -111,6 +111,8 @@ jobs:
         with:
           persist-credentials: false
           submodules: false
+          # the pull request's own head, not the synthetic merge commit commits.py would refuse
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - run: apt-get update && apt-get install -y --no-install-recommends ripgrep python3
       - run: python3 -m unittest discover -s tools/public
       - run: python3 -m unittest discover -s tools/lint
