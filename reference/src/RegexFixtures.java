@@ -169,6 +169,23 @@ final class RegexFixtures {
         for (String p : new String[]{",", "\\.", "|", "\\|", "\\s*,\\s*", "", "(?=b)", "x*", ",+", "\\d"}) {
             add(out, p, 0, "a,b,,c,,", ",a", "", "a.b|c", "abcb", "a1b22c", "  , x ,y");
         }
+        // Repetitions a regex engine is tempted to rewrite: `X+ Y? X+` and repetitions of repetitions, where the
+        // rewritten forms match otherwise or backtrack exponentially.
+        for (String p : new String[]{"\\d+\\.?\\d+", "\\d+\\.?\\d*", "\\d*\\.?\\d+", "a+a?a+", "a*a?a+", "(a)+b?(a)+", ".+\\d?.+",
+            "(?:\\d+\\.?\\d+)+", "(?:a+(?:ba+)?)+", "(?:a+(?:ba+)?)*", "v\\d+/?\\d+$"}) {
+            add(out, p, 0, "5", "12", "1.2", "a", "aa", "aba", "abaa", "b", "v1", "v12", "v1/2");
+        }
+        for (String p : new String[]{"(a+?)*", "(a+?)+", "(a*)*", "(a*)+", "(a?)*", "(a?)+", "((a*))*", "(?<n>a*)*", "(a+)*", "(a+)+",
+            "(a{2,})*", "(a{2,}?)*", "(?:a+)+", "(?:a+)*", "(?:a*)*", "(?:a?)+", "(?:a+?)+", "(?:a+?)*", "(?:a+)?", "(?:(a)+)+",
+            "(?:(a+))+", "(?:(a+)*)+", "(?:(?:a+)?)*", "(?:((?:a+?))?)+", "(a+)*?", "((?:a|ab){1,}?)+", "(?:(?:a|ab)+?)+",
+            "((?:ab|a)+)*", "(a+)++", "(?>(a+)+)", "(a+)+\\1", "(a*)*b", "(a+)+$", "(?:a*)*$", "(?:a+){2,}"}) {
+            add(out, p, 0, "", "a", "aa", "aaaa", "aab", "aba", "b", "aaaa!");
+        }
+        // A run long enough that backtracking over the ways to cut it would not end.
+        for (String p : new String[]{"(a+)+$", "(a+)*$", "((a+))+$", "(?:a+)+$", "(?:a*)*$", "(a*)*$", "(a?)+$", "(a+?)*$", "(?:a+?)+$",
+            "(?:(?:a+)?)*$", "(a{2,})*$"}) {
+            add(out, p, 0, "a".repeat(40) + "!");
+        }
         // Syntax errors.
         for (String p : new String[]{"(", ")", "a)", "(a", "[a", "[", "[]", "[]a]", "[^]", "*a", "a**", "+", "?", "a{", "a{x}", "{1}",
             "a{3,2}", "a{1", "a{,3}", "\\", "a\\", "(?<1a>x)", "(?<a>x)(?<a>y)", "(?<a-b>x)", "\\k<n>", "\\kn", "(?z)", "(?", "(?<",

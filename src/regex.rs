@@ -6,6 +6,11 @@
 //! explicit case variants; Unicode properties from tables recorded in JDK 21 (`tables`). fancy-regex then only
 //! runs a backtracking search, which has the same leftmost-first semantics as Java's matcher.
 //!
+//! Two things keep that search from being fancy-regex's own optimised one: its rewrites of repetitions change
+//! answers, so the translation hides those shapes from it (`Node`), and it folds itself the nested repetitions that
+//! would backtrack exponentially. Known difference: after a repetition whose body can match empty or stops early
+//! (`(a*?)*`, `((a)*)+`), a capturing group inside may keep another span than in the JDK.
+//!
 //! Written from the Java SE 21 API specification of `Pattern`, `Matcher` and `PatternSyntaxException` and from
 //! behaviour observed in JDK 21 (`docs/provenance.md`), not from OpenJDK source.
 //!
@@ -912,16 +917,190 @@ enum State {
     Flags,
 }
 
+/// A translated piece, sequence or alternation.
 struct Piece {
     text: String,
     state: State,
     /// Matches only the empty string (an anchor or look-around): fancy-regex cannot repeat it.
     zero_width: bool,
+    node: Node,
+    /// Every match takes at least one character.
+    takes: bool,
+    /// Matches in one way only wherever it matches: characters and classes in a row.
+    one_way: bool,
+    /// Holds a capturing group.
+    captures: bool,
 }
+
+impl Piece {
+    fn new(text: String, node: Node, takes: bool) -> Piece {
+        Piece {
+            text,
+            state: State::Atom,
+            zero_width: false,
+            node,
+            takes,
+            one_way: false,
+            captures: false,
+        }
+    }
+
+    /// A character or class.
+    fn atom(text: String) -> Piece {
+        Piece {
+            one_way: true,
+            ..Piece::new(text, Node::Other, true)
+        }
+    }
+
+    /// An assertion, or a set no character belongs to.
+    fn anchor(text: String) -> Piece {
+        Piece {
+            zero_width: true,
+            ..Piece::new(text, Node::Other, false)
+        }
+    }
+
+    fn set(s: &Set) -> Piece {
+        let text = emit_set(s);
+        if text == NEVER {
+            Piece::anchor(text)
+        } else {
+            Piece::atom(text)
+        }
+    }
+}
+
+/// What fancy-regex's parser makes of a piece's text, as far as its optimiser cares.
+///
+/// fancy-regex 0.19 rewrites some repetitions into ones that match otherwise, and it cannot be told not to: it
+/// folds a `?`, `*` or `+` of a `?`, `*` or `+`, also through one capturing group (`(a+?)*` becomes `(a+?)?`), and
+/// it rewrites `X+ Y? X+` into `X+(?:Y X+)?`, so that `\d+\.?\d+` matches `5`, then a repetition of that into
+/// `X+(?:Y X+)*`. Where one of these would fire, [`GUARD`] is written into the text, which changes no match but
+/// hides the shape. Its two other rewrites, of `\K` (never written here) and of a trailing look-ahead, keep
+/// every answer.
+#[derive(Clone, Copy)]
+enum Node {
+    /// Nothing: the parser drops it.
+    Empty,
+    Other,
+    /// A repetition.
+    Repeat(Repeat),
+    /// A repetition inside this many capturing groups and nothing else.
+    Captured(Repeat, u32),
+    /// A greedy `*` or `+` followed by a greedy `?`.
+    Pair,
+}
+
+#[derive(Clone, Copy)]
+struct Repeat {
+    min: u32,
+    max: Option<u32>,
+    greedy: bool,
+    /// Where the repeated `(?:X)` has `X` in the text, when every match of `X` takes a character.
+    operand: Option<(usize, usize)>,
+    /// `X` holds a capturing group.
+    captures: bool,
+    /// `X` matches in one way only.
+    one_way: bool,
+    /// Where in `X` a guard is still needed before a `*` or `+` may repeat it: `X` is a repetition, or a captured one,
+    /// that the optimiser would fold into that.
+    unguarded: Option<usize>,
+    /// One iteration takes all there is to take: a greedy `?`, `*` or `+` over it changes nothing.
+    saturated: bool,
+}
+
+impl Repeat {
+    /// `?`, `*` or `+`, however written.
+    fn plain(min: u32, max: Option<u32>) -> bool {
+        min <= 1 && (max.is_none() || (min == 0 && max == Some(1)))
+    }
+
+    /// A greedy `*` or `+`.
+    fn run(&self) -> bool {
+        self.greedy && self.min <= 1 && self.max.is_none()
+    }
+
+    fn shifted(mut self, by: usize) -> Repeat {
+        self.operand = self.operand.map(|(a, b)| (a + by, b + by));
+        self
+    }
+}
+
+/// A repetition of nothing: written next to a repetition, it keeps the optimiser of fancy-regex from seeing the
+/// shape and matches exactly what was matched without it.
+const GUARD: &str = "a{0}";
 
 /// Marks a numbered back reference in the output until the group count is known: `BACKREF n BACKREF c` (`c` is 1
 /// under case-insensitive matching). No other raw non-ASCII character is ever written to the output.
 const BACKREF: char = '\u{F8FF}';
+
+/// The pieces of one sequence, written one after another.
+fn join(mut pieces: Vec<Piece>) -> Piece {
+    // What the parser drops is not written, so that the neighbours it sees are the neighbours here.
+    pieces.retain(|p| !matches!(p.node, Node::Empty));
+    // `X+ Y? X+`, which fancy-regex rewrites.
+    for i in 0..pieces.len().saturating_sub(2) {
+        let run = |p: &Piece| matches!(p.node, Node::Repeat(r) if r.run());
+        let optional =
+            matches!(pieces[i + 1].node, Node::Repeat(r) if r.min == 0 && r.max != Some(0));
+        if optional && run(&pieces[i]) && run(&pieces[i + 2]) {
+            pieces[i].text.push_str(GUARD);
+        }
+    }
+    if pieces.len() <= 1 {
+        return pieces.pop().map_or_else(
+            || Piece::new(String::new(), Node::Empty, false),
+            |p| Piece {
+                state: State::Atom,
+                zero_width: false,
+                ..p
+            },
+        );
+    }
+    let pair = match pieces.as_slice() {
+        [a, b] => {
+            matches!(a.node, Node::Repeat(r) if r.run())
+                && matches!(b.node, Node::Repeat(r) if r.greedy && r.min == 0 && r.max == Some(1))
+        }
+        _ => false,
+    };
+    let node = if pair { Node::Pair } else { Node::Other };
+    let takes = pieces.iter().any(|p| p.takes);
+    let one_way = pieces.iter().all(|p| p.one_way);
+    let captures = pieces.iter().any(|p| p.captures);
+    Piece {
+        captures,
+        one_way,
+        ..Piece::new(pieces.into_iter().map(|p| p.text).collect(), node, takes)
+    }
+}
+
+/// A non-capturing group. Around one repetition it is not written: the parser drops it too.
+fn grouped(open: &str, body: Piece) -> Piece {
+    match body.node {
+        Node::Repeat(_) | Node::Captured(..) => body,
+        node => Piece {
+            zero_width: body.text.is_empty(),
+            captures: body.captures,
+            one_way: body.one_way,
+            ..Piece::new(format!("{open}{})", body.text), node, body.takes)
+        },
+    }
+}
+
+/// A capturing group, opened by `open`.
+fn captured(open: &str, body: Piece) -> Piece {
+    let node = match body.node {
+        Node::Repeat(r) => Node::Captured(r.shifted(open.len()), 1),
+        Node::Captured(r, groups) => Node::Captured(r.shifted(open.len()), groups + 1),
+        _ => Node::Other,
+    };
+    Piece {
+        captures: true,
+        ..Piece::new(format!("{open}{})", body.text), node, body.takes)
+    }
+}
 
 struct Parser {
     source: String,
@@ -931,6 +1110,8 @@ struct Parser {
     flags: u32,
     groups: usize,
     names: HashMap<String, usize>,
+    /// The pattern may hold a back reference, which can read what an iteration of a group captured.
+    back_references: bool,
 }
 
 const LINE_TERMINATORS: &str = "\n\r\u{85}\u{2028}\u{2029}";
@@ -945,7 +1126,15 @@ impl Parser {
             n += c.len_utf16();
         }
         utf16.push(n);
+        let mut escapes = chars.iter();
+        let mut back_references = false;
+        while let Some(&c) = escapes.next() {
+            if c == '\\' && matches!(escapes.next(), Some('1'..='9' | 'k')) {
+                back_references = true;
+            }
+        }
         Parser {
+            back_references,
             source: pattern.to_string(),
             chars,
             utf16,
@@ -1015,7 +1204,7 @@ impl Parser {
     }
 
     fn parse(&mut self) -> Result<String, SyntaxError> {
-        let out = self.alternation()?;
+        let out = self.alternation()?.text;
         if self.pos < self.chars.len() {
             // Only an unmatched ')' stops the top level early.
             return Err(self.err("Unmatched closing ')'", self.here() - 1));
@@ -1046,59 +1235,46 @@ impl Parser {
         out
     }
 
-    fn alternation(&mut self) -> Result<String, SyntaxError> {
+    fn alternation(&mut self) -> Result<Piece, SyntaxError> {
         let mut out = self.sequence()?;
         while self.peek() == Some('|') {
             self.pos += 1;
-            out.push('|');
-            out.push_str(&self.sequence()?);
+            let branch = self.sequence()?;
+            out.text.push('|');
+            out.text.push_str(&branch.text);
+            out.node = Node::Other;
+            out.takes &= branch.takes;
+            out.one_way = false;
+            out.captures |= branch.captures;
         }
         Ok(out)
     }
 
-    fn sequence(&mut self) -> Result<String, SyntaxError> {
+    fn sequence(&mut self) -> Result<Piece, SyntaxError> {
         let mut pieces: Vec<Piece> = Vec::new();
         loop {
             self.skip_comments();
             let Some(c) = self.peek() else { break };
-            let atom = |text: String| Piece {
-                text,
-                state: State::Atom,
-                zero_width: false,
-            };
-            let anchor = |text: String| Piece {
-                text,
-                state: State::Atom,
-                zero_width: true,
-            };
             match c {
                 '|' | ')' => break,
                 '(' => pieces.push(self.group()?),
                 '[' => {
                     self.pos += 1;
                     let set = self.class()?;
-                    let text = emit_set(&set);
-                    pieces.push(if text == NEVER {
-                        anchor(text)
-                    } else {
-                        atom(text)
-                    });
+                    pieces.push(Piece::set(&set));
                 }
                 '\\' => match self.escape(false)? {
-                    Escape::Char(c) => pieces.push(atom(self.literal(c))),
-                    Escape::Set(s) => {
-                        let text = emit_set(&s);
-                        pieces.push(if text == NEVER {
-                            anchor(text)
-                        } else {
-                            atom(text)
-                        });
+                    Escape::Char(c) => pieces.push(Piece::atom(self.literal(c))),
+                    Escape::Set(s) => pieces.push(Piece::set(&s)),
+                    Escape::Node(n) => {
+                        // A back reference may take nothing.
+                        let takes = !n.starts_with(BACKREF);
+                        pieces.push(Piece::new(n, Node::Other, takes));
                     }
-                    Escape::Node(n) => pieces.push(atom(n)),
-                    Escape::Anchor(n) => pieces.push(anchor(n)),
+                    Escape::Anchor(n) => pieces.push(Piece::anchor(n)),
                     Escape::Quote => {
                         for c in self.quoted() {
-                            pieces.push(atom(self.literal(c as u32)));
+                            pieces.push(Piece::atom(self.literal(c as u32)));
                         }
                     }
                 },
@@ -1107,54 +1283,61 @@ impl Parser {
                     self.pos += 1;
                     match pieces.last_mut() {
                         Some(p) if p.state == State::Atom => {
+                            let (min, max) = match c {
+                                '*' => (0, None),
+                                '+' => (1, None),
+                                _ => (0, Some(1)),
+                            };
                             let op = c.to_string();
-                            self.quantify(p, &op, if c == '+' { 1 } else { 0 }, State::Starred);
+                            self.quantify(p, &op, min, max, State::Starred);
                         }
                         _ => return Err(self.err(format!("Dangling meta character '{c}'"), at)),
                     }
                 }
                 '{' => {
-                    let (op, min) = self.counted()?;
+                    let (op, min, max) = self.counted()?;
                     match pieces.last_mut() {
                         Some(p) if p.state == State::Atom => {
-                            self.quantify(p, &op, min, State::Counted)
+                            self.quantify(p, &op, min, max, State::Counted)
                         }
                         // After a quantifier, an inline flag group or nothing, `{n}` repeats the empty string.
                         _ => {
-                            let mut empty = atom(String::new());
-                            self.quantify(&mut empty, &op, min, State::Counted);
+                            let mut empty = Piece::new(String::new(), Node::Empty, false);
+                            self.quantify(&mut empty, &op, min, max, State::Counted);
                             pieces.push(empty);
                         }
                     }
                 }
                 '^' => {
                     self.pos += 1;
-                    pieces.push(anchor(self.caret()));
+                    pieces.push(Piece::anchor(self.caret()));
                 }
                 '$' => {
                     self.pos += 1;
-                    pieces.push(anchor(self.dollar(flag(self.flags, MULTILINE))));
+                    pieces.push(Piece::anchor(self.dollar(flag(self.flags, MULTILINE))));
                 }
                 '.' => {
                     self.pos += 1;
-                    pieces.push(atom(self.dot()));
+                    pieces.push(Piece::atom(self.dot()));
                 }
                 _ => {
                     self.pos += 1;
-                    pieces.push(atom(self.literal(c as u32)));
+                    pieces.push(Piece::atom(self.literal(c as u32)));
                 }
             }
         }
-        Ok(pieces.into_iter().map(|p| p.text).collect())
+        Ok(join(pieces))
     }
 
-    /// Applies quantifier `op` (at least `min` times) and its lazy (`?`) or possessive (`+`) modifier to `p`.
-    fn quantify(&mut self, p: &mut Piece, op: &str, min: u32, state: State) {
+    /// Applies quantifier `op` (`min` to `max` times) and its lazy (`?`) or possessive (`+`) modifier to `p`.
+    fn quantify(&mut self, p: &mut Piece, op: &str, min: u32, max: Option<u32>, state: State) {
         self.skip_comments();
+        p.state = state;
         if p.zero_width {
             // An assertion repeated: optional when it may occur zero times, else the assertion itself.
             if min == 0 {
                 p.text.clear();
+                p.node = Node::Empty;
             }
         }
         if p.text.is_empty() || p.zero_width {
@@ -1162,26 +1345,160 @@ impl Parser {
             if matches!(self.peek(), Some('?' | '+')) {
                 self.pos += 1;
             }
-            p.state = state;
             return;
         }
-        let body = format!("(?:{}){op}", p.text);
-        p.text = match self.peek() {
-            Some('?') => {
-                self.pos += 1;
-                format!("{body}?")
-            }
-            Some('+') => {
-                self.pos += 1;
-                format!("(?>{body})")
-            }
-            _ => body,
-        };
-        p.state = state;
+        let modifier = self.peek().filter(|c| matches!(c, '?' | '+'));
+        if modifier.is_some() {
+            self.pos += 1;
+        }
+        let greedy = modifier != Some('?');
+        if !(greedy && Repeat::plain(min, max) && self.fold(p, min, max)) {
+            self.repeat(p, op, min, max, greedy);
+        }
+        if modifier == Some('+') {
+            p.text = format!("(?>{})", p.text);
+            p.node = Node::Other;
+        }
     }
 
-    /// `{n}`, `{n,}`, `{n,m}` after the `{`; returns the fancy-regex quantifier and its minimum.
-    fn counted(&mut self) -> Result<(String, u32), SyntaxError> {
+    fn repeat(&self, p: &mut Piece, op: &str, min: u32, max: Option<u32>, greedy: bool) {
+        // Where a guard hides what is repeated from the optimiser, and whether this quantifier needs it.
+        let (guard, needed) = match p.node {
+            Node::Repeat(inner) if inner.greedy && Repeat::plain(inner.min, inner.max) => {
+                (Some(p.text.len()), greedy && Repeat::plain(min, max))
+            }
+            // `+` folds a captured `?`, `*` or `+`; `*` becomes `?` over anything without an upper bound.
+            Node::Captured(inner, 1)
+                if inner.max.is_none() || Repeat::plain(inner.min, inner.max) =>
+            {
+                let folds = max.is_none()
+                    && ((min == 0 && inner.max.is_none())
+                        || (min <= 1 && Repeat::plain(inner.min, inner.max)));
+                (Some(p.text.len() - 1), folds)
+            }
+            Node::Pair => (Some(p.text.len()), greedy && max.is_none() && min <= 1),
+            _ => (None, false),
+        };
+        if let (Some(at), true) = (guard, needed) {
+            p.text.insert_str(at, GUARD);
+        }
+        let operand = p.takes.then_some((3, 3 + p.text.len()));
+        let lazy = if greedy { "" } else { "?" };
+        p.text = format!("(?:{}){op}{lazy}", p.text);
+        p.node = Node::Repeat(Repeat {
+            min,
+            max,
+            greedy,
+            operand,
+            captures: p.captures,
+            one_way: p.one_way,
+            unguarded: guard.filter(|_| !needed),
+            saturated: false,
+        });
+        p.takes &= min > 0;
+        p.one_way = false;
+    }
+
+    /// A greedy `?`, `*` or `+` over a repetition of an `X` that takes a character, written as one repetition with
+    /// the same matches in the same order and the same groups. Left as written, the translation backtracks
+    /// exponentially over the ways to cut a run of `X`, where `Pattern` does not try one twice.
+    fn fold(&self, p: &mut Piece, min: u32, max: Option<u32>) -> bool {
+        let (inner, groups) = match p.node {
+            Node::Repeat(inner) => (inner, 0),
+            Node::Captured(inner, groups) if max.is_none() && !self.back_references => {
+                (inner, groups as usize)
+            }
+            _ => return false,
+        };
+        // `?` folds only a bare open-ended run, into `*`.
+        if max.is_some() && (inner.max.is_some() || !inner.greedy) {
+            return inner.saturated;
+        }
+        if inner.saturated && groups == 0 {
+            return true;
+        }
+        let Some((from, to)) = inner.operand else {
+            return false;
+        };
+        let open_ended = inner.min >= 1 && inner.max.is_none();
+        // A lazy `+` under a greedy repetition: every iteration takes one `X`. Where a group keeps the last of them,
+        // `X` has to match in one way only, or writing it apart would try its ways in another order.
+        let lazy = !inner.greedy
+            && inner.min == 1
+            && inner.max.is_none()
+            && !inner.captures
+            && (groups == 0 || inner.one_way);
+        if !lazy
+            && (!inner.greedy
+                || !(Repeat::plain(inner.min, inner.max) || (groups > 0 && open_ended)))
+        {
+            return false;
+        }
+        let mut x = p.text[from..to].to_string();
+        if let Some(at) = inner.unguarded {
+            x.insert_str(at, GUARD);
+        }
+        let run = |min: u32| Repeat {
+            min,
+            max: None,
+            greedy: true,
+            operand: None,
+            captures: inner.captures,
+            one_way: false,
+            unguarded: None,
+            saturated: false,
+        };
+        let optional = Repeat {
+            max: Some(1),
+            captures: true,
+            saturated: true,
+            ..run(0)
+        };
+        if groups == 0 {
+            let both = if max.is_some() {
+                0
+            } else {
+                min.min(inner.min).min(1)
+            };
+            let op = if both == 0 { "*" } else { "+" };
+            p.text = format!("(?:{x}){op}");
+            p.node = Node::Repeat(Repeat {
+                operand: Some((3, 3 + x.len())),
+                ..run(both)
+            });
+            p.takes = both > 0;
+            return true;
+        }
+        let open = &p.text[..from - 3];
+        let close = &p.text[p.text.len() - groups..];
+        if lazy {
+            // The groups keep the last `X`.
+            let last = format!("(?:{x})*{open}(?:{x}){close}");
+            (p.text, p.node, p.takes) = if min == 0 {
+                (format!("(?:{last})?"), Node::Repeat(optional), false)
+            } else {
+                (format!("(?:{last})"), Node::Other, true)
+            };
+        } else if open_ended {
+            // The first iteration takes the whole run, and another could only take what it could not.
+            if min == 0 {
+                p.text = format!("(?:{})?", p.text);
+                p.node = Node::Repeat(optional);
+                p.takes = false;
+            }
+        } else if inner.min == 0 && !inner.captures {
+            // `(X*)*`: after the run `Pattern` takes one more, empty, iteration, which is what the groups keep.
+            p.text = format!("(?:(?:{x})*{open}(?:{x}){{0}}{close})");
+            p.node = Node::Other;
+            p.takes = false;
+        } else {
+            return false;
+        }
+        true
+    }
+
+    /// `{n}`, `{n,}`, `{n,m}` after the `{`; returns the fancy-regex quantifier, its minimum and its maximum.
+    fn counted(&mut self) -> Result<(String, u32, Option<u32>), SyntaxError> {
         self.pos += 1;
         if !self.peek().is_some_and(|c| c.is_ascii_digit()) {
             return Err(self.err("Illegal repetition", self.here()));
@@ -1213,7 +1530,7 @@ impl Parser {
             Some(m) => format!("{{{min},{m}}}"),
             None => format!("{{{min},}}"),
         };
-        Ok((op, min))
+        Ok((op, min, max))
     }
 
     fn number(&mut self) -> Result<u32, SyntaxError> {
@@ -1321,26 +1638,26 @@ impl Parser {
 
     fn group(&mut self) -> Result<Piece, SyntaxError> {
         self.pos += 1;
-        let atom = |text: String| Piece {
-            text,
-            state: State::Atom,
-            zero_width: false,
-        };
         if self.peek() != Some('?') {
             self.groups += 1;
-            let inner = self.group_body()?;
-            return Ok(atom(format!("({inner})")));
+            let body = self.group_body()?;
+            return Ok(captured("(", body));
         }
         self.pos += 1;
         let kind = self.peek();
         let wrap = |p: &mut Parser, open: &str| -> Result<Piece, SyntaxError> {
-            let inner = p.group_body()?;
-            let zero_width = matches!(open, "(?=" | "(?!" | "(?<=" | "(?<!")
-                || (open == "(?:" && inner.is_empty());
-            Ok(Piece {
-                text: format!("{open}{inner})"),
-                state: State::Atom,
-                zero_width,
+            let body = p.group_body()?;
+            let text = format!("{open}{})", body.text);
+            Ok(match open {
+                "(?:" => grouped(open, body),
+                "(?>" => Piece {
+                    captures: body.captures,
+                    ..Piece::new(text, Node::Other, body.takes)
+                },
+                _ => Piece {
+                    captures: body.captures,
+                    ..Piece::anchor(text)
+                },
             })
         };
         match kind {
@@ -1381,7 +1698,8 @@ impl Parser {
                 self.pos += 1;
                 self.groups += 1;
                 self.names.insert(name.clone(), self.groups);
-                wrap(self, &format!("(?<{name}>"))
+                let body = self.group_body()?;
+                Ok(captured(&format!("(?<{name}>"), body))
             }
             Some('$') | Some('@') => Err(self.err("Unknown group type", self.here())),
             _ => self.flag_group(),
@@ -1389,7 +1707,7 @@ impl Parser {
     }
 
     /// The group's contents and its `)`; inline flags set inside it end with it.
-    fn group_body(&mut self) -> Result<String, SyntaxError> {
+    fn group_body(&mut self) -> Result<Piece, SyntaxError> {
         let saved = self.flags;
         let inner = self.alternation()?;
         self.flags = saved;
@@ -1423,22 +1741,17 @@ impl Parser {
                     self.pos += 1;
                     self.flags = (self.flags | set) & !clear;
                     return Ok(Piece {
-                        text: String::new(),
                         state: State::Flags,
-                        zero_width: false,
+                        ..Piece::new(String::new(), Node::Empty, false)
                     });
                 }
                 Some(':') => {
                     self.pos += 1;
                     let saved = self.flags;
                     self.flags = (self.flags | set) & !clear;
-                    let inner = self.group_body()?;
+                    let body = self.group_body()?;
                     self.flags = saved;
-                    return Ok(Piece {
-                        zero_width: inner.is_empty(),
-                        text: format!("(?:{inner})"),
-                        state: State::Atom,
-                    });
+                    return Ok(grouped("(?:", body));
                 }
                 _ => return Err(self.err("Unknown inline modifier", self.here())),
             };
