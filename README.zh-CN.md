@@ -14,18 +14,14 @@ OpenJDK 项目无关联，也未获其认可，且不包含任何翻译自 OpenJ
 它是为 [mock-server](https://github.com/oxidestack/mock-server) 而写的。mock-server 是用 Rust 实现的 MockServer，
 必须与 Java 原版作出完全相同的应答；同一系列的其他 Java 库移植也共用它。
 
-状态：尚未发布。本 crate 还没有发布到 crates.io；在此之前，请从本仓库的本地检出使用它。
-
 ## 安装
 
-crate 名为 `java-compat-rs`，在代码中以 `java_compat` 使用。它尚未发布到 crates.io；发布之后：
+crate 名为 `java-compat-rs`，在代码中以 `java_compat` 使用：
 
 ```toml
 [dependencies]
-java-compat-rs = "0.1"              # not published yet
+java-compat-rs = "0.1"
 ```
-
-在此之前，请依赖本地检出：`java-compat-rs = { path = "../java-compat-rs" }`。
 
 ## 快速开始
 
@@ -111,7 +107,7 @@ MockServer 镜像中只有 `java.base` 区域数据的精简 JDK 26，
 关于本 crate 如何工作的问题，可以先问 [DeepWiki](https://deepwiki.com/oxidestack/java-compat-rs)：它根据本仓库的代码和
 文档作答；若它与文档不一致，以文档为准。它解决不了的问题请发到
 [Discussions](https://github.com/oxidestack/java-compat-rs/discussions)，缺陷请提交到
-[issues](https://github.com/oxidestack/java-compat-rs/issues)。 <!-- these three links need the public repository; it is not published yet -->
+[issues](https://github.com/oxidestack/java-compat-rs/issues)。
 
 ## 许可证
 

@@ -14,19 +14,14 @@ or endorsed by Oracle or the OpenJDK project, and it contains no translated Open
 It was written for [mock-server](https://github.com/oxidestack/mock-server), a Rust MockServer that must answer
 exactly as the Java original does, and is shared by the other ports of Java libraries in the same family.
 
-Status: pre-release. The crate is not published on crates.io yet; until it is, it is used from a checkout of this
-repository.
-
 ## Install
 
-The crate is `java-compat-rs` and is used in code as `java_compat`. It is not published on crates.io yet; once it is:
+The crate is `java-compat-rs` and is used in code as `java_compat`:
 
 ```toml
 [dependencies]
-java-compat-rs = "0.1"              # not published yet
+java-compat-rs = "0.1"
 ```
-
-Until then, depend on a checkout: `java-compat-rs = { path = "../java-compat-rs" }`.
 
 ## Quick start
 
@@ -118,7 +113,7 @@ A question about how the crate works can go to [DeepWiki](https://deepwiki.com/o
 answers from this repository's code and documentation, and where it disagrees with the documentation, the
 documentation is right. Questions it does not settle go to
 [Discussions](https://github.com/oxidestack/java-compat-rs/discussions), bugs to
-[issues](https://github.com/oxidestack/java-compat-rs/issues). <!-- these three links need the public repository; it is not published yet -->
+[issues](https://github.com/oxidestack/java-compat-rs/issues).
 
 ## Licence
 
