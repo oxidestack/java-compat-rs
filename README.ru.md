@@ -15,20 +15,14 @@ Java — зарегистрированный товарный знак Oracle �
 Он написан для [mock-server](https://github.com/oxidestack/mock-server) — MockServer на Rust, который должен отвечать
 в точности как оригинал на Java, — и используется совместно другими портами Java-библиотек того же семейства.
 
-Статус: до первого выпуска. Крейт ещё не опубликован на crates.io; пока этого не произошло, его используют из
-локальной копии этого репозитория.
-
 ## Установка
 
-Крейт называется `java-compat-rs`, а в коде используется как `java_compat`. На crates.io он ещё не опубликован; после
-публикации:
+Крейт называется `java-compat-rs`, а в коде используется как `java_compat`:
 
 ```toml
 [dependencies]
-java-compat-rs = "0.1"              # not published yet
+java-compat-rs = "0.1"
 ```
-
-До тех пор зависьте от локальной копии: `java-compat-rs = { path = "../java-compat-rs" }`.
 
 ## Быстрый старт
 
@@ -126,7 +120,7 @@ JDK 26, `tests/fixtures/javabase` — из урезанного JDK 26 обра�
 она отвечает по коду и документации этого репозитория, а там, где она расходится с документацией, права
 документация. Вопросы, которые она не решает, — в
 [Discussions](https://github.com/oxidestack/java-compat-rs/discussions), ошибки — в
-[issues](https://github.com/oxidestack/java-compat-rs/issues). <!-- these three links need the public repository; it is not published yet -->
+[issues](https://github.com/oxidestack/java-compat-rs/issues).
 
 ## Лицензия
 
