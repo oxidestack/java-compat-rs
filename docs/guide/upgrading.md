@@ -30,6 +30,11 @@ minor version (0.1 to 0.2) may change the API, and a patch (0.1.0 to 0.1.1) does
 3. Build and run your tests. A release that follows a newer upstream release says so in its section, with what
    changes in the output. To roll back, put the version you had back in `Cargo.toml`.
 
+## Upgrading to 0.1.1 (2027-01-02)
+
+Regex repetitions, `\N{name}` and a few `ChoiceFormat` and `MessageFormat` patterns now behave as in the JDK. The public API
+does not change, and there is nothing to change in your code.
+
 ## Upgrading to 0.1.0 (first release, date not yet set)
 
 <!-- Placeholder: the date is set when the first release is cut. Every later release gets its own section above this
