@@ -24,6 +24,10 @@ java-compat-rs 是一个库：除非下面的章节另有要求，升级只需�
 2. 修改 `Cargo.toml` 中的版本（`java-compat-rs = "<version>"`），然后运行 `cargo update -p java-compat-rs`。
 3. 构建并运行你的测试。跟进较新 upstream 版本的版本会在其章节中说明，并写明输出有哪些变化。要回退，把 `Cargo.toml` 中的版本改回原来的版本即可。
 
+## 升级到 0.1.1（2027-01-02）
+
+正则表达式中的重复、`\N{name}` 以及少数 `ChoiceFormat` 和 `MessageFormat` 模式现在与 JDK 的行为一致。公共 API 没有变化，您的代码无需任何改动。
+
 ## 升级到 0.1.0（首个版本，日期尚未确定）
 
 java-compat-rs 的首个版本：Rust 实现的 JDK 语义（java.lang、java.util、java.text、java.util.regex、字符集、数字、HTML 转义和反射），是各移植 crate 的基础。没有可以从中升级的更早版本。

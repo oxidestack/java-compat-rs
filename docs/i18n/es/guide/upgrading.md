@@ -31,6 +31,11 @@ sección de abajo pida más. Las versiones siguen [Semantic Versioning](https://
 3. Compila y ejecuta tus pruebas. Una versión que sigue una versión más reciente de upstream lo dice en su sección,
    con lo que cambia en la salida. Para volver atrás, pon de nuevo en `Cargo.toml` la versión que tenías.
 
+## Actualizar a 0.1.1 (2027-01-02)
+
+Las repeticiones en expresiones regulares, `\N{name}` y algunos patrones de `ChoiceFormat` y `MessageFormat` se comportan
+ahora como en el JDK. La API pública no cambia y no hay nada que cambiar en tu código.
+
 ## Actualizar a 0.1.0 (primera versión, fecha aún sin fijar)
 
 La primera versión de java-compat-rs: la semántica del JDK en Rust (java.lang, java.util, java.text, java.util.regex, juegos de caracteres, números, escape de HTML y reflexión) sobre la que se construyen los crates portados. No hay ninguna versión anterior desde la que actualizar.
